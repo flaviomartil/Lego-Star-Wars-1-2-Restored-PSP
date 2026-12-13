@@ -60,6 +60,7 @@ jal  0x0010d57c lsw1_save_cmp               # shop close: was jal 0x20d218 memcm
 jal  0x0010de8c lsw1_coop_bulk              # co-op join sync 0x10dca0: was jal 0x209144(SAVE,0x408,0): + second transfer of the LSW1 block
 hook 0x00206ac0 lsw1_lobby_hook             # after strcpy(session+0x6c, lobby group) `sb zero,0x74(s0) ; or a0,s0,zero`: "ST.." -> "L1.."
 wrap 0x000f56e0 lsw1_autohint_pre,lsw1_autohint_post   # per-frame jal 0x1444e0 (LSW2 automated hints 600-611): off in LSW1 levels + Diner (level rec +0x2e |= 4 for the call)
+wrap 0x00144000 lsw1_hudhub_pre,lsw1_hudhub_post     # HUD draw jal 0x142f40: in the Diner the level rec's minikit bit (+0x2e & 0x10) off for the call: gold bricks only, as the hub (#38)
 wrap 0x0012ff88 lsw1_surfaces_area,-      # area start 0x12f958, near its end: LSW1's ground table in LSW1's areas and the Diner, LSW2's elsewhere
 wrap 0x000f53d8 lsw1_realnum_pre,lsw1_realnum_post   # door detection 0x1a0860: the Diner's own level number (the rest of the frame: the hub's, lsw1_flow.c)
 wrap 0x0013b648 lsw1_realnum_pre,lsw1_realnum_post   # door triggers 0x12debc (-> 0x125d3c) in the character update: the Diner's own number (stud pickups stay on the hub's)

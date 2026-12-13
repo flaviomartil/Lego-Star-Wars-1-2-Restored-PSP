@@ -332,6 +332,29 @@ void lsw1_autohint_post(u32 *regs)
     l1cmd_frame();
 }
 
+/* Issue #38: the Diner's HUD (pause screen) drew the gold brick counter over the minikit counter. The HUD draw
+ * 0x142f40 shows the gold bricks when the area's level number is the hub (+0x120 == 0x1c, which the Diner reports, see
+ * above) and the minikit count 0x1def28(found, .., 10) when the area's level record has minikits (rec +0x2e & 0x10),
+ * both at the same place. The Cantina's record has no minikits, so the hub shows the gold bricks only; the Diner's
+ * record is a real level's (it is loaded under one), so it got both. The Diner is the hub: for the HUD call (its only
+ * caller, 0x144000) the record's minikit bit is cleared and put back right after, the same way as the hints above. */
+static volatile u8 *hud_rec;
+static u8 hud_saved;
+void lsw1_hudhub_pre(u32 *regs)
+{
+    u8 *area = GAME_cur_area, *rec;
+    (void)regs; hud_rec = 0;
+    if (!area || bh_on() || !diner_now(area)) return;
+    rec = *(u8 *volatile *)(area + 0x130);
+    if (!rec) return;
+    hud_rec = rec + 0x2e; hud_saved = *hud_rec; *hud_rec = (u8)(hud_saved & ~0x10);
+}
+void lsw1_hudhub_post(u32 *regs)
+{
+    (void)regs;
+    if (hud_rec) { *hud_rec = hud_saved; hud_rec = 0; }
+}
+
 /* ---------------------------------------------------------------- F2 area start */
 /* What the kinds of ground do: LSW1's table (0x3671d0) in its levels and the Diner, LSW2's everywhere else. Same numbers, other meanings:
  * 16 is ground with little grip in LSW1 (Kashyyyk_A, Rescue_C) and ice one slips on in LSW2; 9, 25 and 27 mirror the characters.
