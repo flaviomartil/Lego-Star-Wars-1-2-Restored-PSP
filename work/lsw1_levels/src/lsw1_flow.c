@@ -137,6 +137,7 @@ static s32 door_pending = -1;     /* level whose door menu was opened in the Din
 static s32 ret_level = -1;        /* level we return from: spawn at its door                            */
 static s32 pend_valid, pend_freeplay, pend_mode_b, pend_fp_mode;
 static s32 last_c1 = -1, last_c2 = -1;  /* characters of the last LSW1 play area left (Diner return party)  */
+static s32 ret_party;                   /* 1 = the Diner load after an LSW1 exit sets up last_c1/c2 (issue #34) */
 
 /* lsw1_statusmenu.c */
 void lsw1_sm_results(int level);
@@ -217,8 +218,24 @@ void lsw1_commit_hook(u32 *regs)
             GAME_party_setup(last_c1, last_c2, LVL_MOSEISLEY, -1, 1);
             /* leaving a status screen the engine puts the pair it arrived with back (0xf58e0: 0x253b1c -> 0x3707b0) after this */
             GAME_status_party[0] = (s16)last_c1; GAME_status_party[1] = (s16)last_c2;
+            ret_party = 1;
         }
-    }
+    } else if (next != AREA_DINER) ret_party = 0;
+}
+
+/* Issue #34: the party the player comes back to the Diner with. After the commit above, the same frame's level change
+ * (0xf6dd8..0xf6e40: new level != old, free play on (gp-0x6534, set by FR)) raises the "set up the new level's party"
+ * flag (gp-0x498c), so the Diner's area load 0x127ae8 calls the party set-up 0x117b20 again with the pair the area
+ * file lists as players (0x19d1f8: "characters_start" ... ",player" -> 0x388128) or the hub's default 0x12/0xca,
+ * and the chapter's characters were replaced (Invasion of Naboo: Qui-Gon/Obi-Wan -> 23/51). From the Cantina the old
+ * level is the hub, the flag stays down and the load keeps the free-play list, which is why that entry was right.
+ * LSW1 returns to the Diner with the characters played, so for this one load the engine's own call gets that pair:
+ * wrap of its three `jal 0x117b20(c1, c2, level, area, 0)` (0x127c18 / 0x127c5c / 0x127c7c), a3 = the area loading. */
+void lsw1_ret_party_pre(u32 *regs)
+{
+    if (!ret_party || (s32)regs[W_A3] != AREA_DINER || !fr_on() || bh_on()) return;
+    regs[W_A0] = (u32)last_c1; regs[W_A1] = (u32)last_c2;
+    ret_party = 0;
 }
 
 /* ---------------------------------------------------------------- automated hints */

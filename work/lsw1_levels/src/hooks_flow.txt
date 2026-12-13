@@ -53,6 +53,9 @@ hook 0x0012dbe4 lsw1_diner_setup_hook       # area start hub test: `lw a0,0x120(
 hook 0x00125fe4 lsw1_door_hook              # door handler: `lw a1,-0x63c8(gp) ; lw a2,0x11c(a1)`, a0 = next area
 wrap 0x000f603c lsw1_results_pre,lsw1_results_post   # results 0x1475cc(level, 1)
 wrap 0x000f6c74 lsw1_results_pre,lsw1_results_post   # results 0x1475cc(level, 0)
+wrap 0x00127c18 lsw1_ret_party_pre,-         # area load 0x127ae8, set-up flag: 0x117b20(0x388128 pair, level, area); Diner return party (#34)
+wrap 0x00127c5c lsw1_ret_party_pre,-         # same, second branch
+wrap 0x00127c7c lsw1_ret_party_pre,-         # same, hub default 0x12/0xca branch
 # --- E2 (notes/E2.md)
 hook 0x001d8eb0 lsw1_g1d8eb0   # Challenge time limit 0x1d8cf0: addu a1,a0,a0 ; addu a0,a0,a1  raw level, s0 = SAVE (BH HK4 at 0x1d8ec0 composes)
 hook 0x000c2738 lsw1_menu_push_hook         # menu_push entry `addiu sp,sp,-48 ; lw t2,-0x6ee0(gp)`: mode 0xe (shop open) -> LSW1 block hash
