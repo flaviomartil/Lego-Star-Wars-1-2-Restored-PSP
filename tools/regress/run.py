@@ -8,11 +8,12 @@ Each command runs in its own process with LT_PORT set to a unique port. Output i
 and a per-check summary is printed at the end. Designed for the harness tools (fast.py/killmine.py)
 which already key port and pid-list off LT_PORT.
 """
-import argparse, os, subprocess, sys, time
+import argparse, os, signal, subprocess, sys, time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LOGS = ROOT / "work" / "lsw1_levels" / "build" / "logs"
+KILLMINE = ROOT / "tools" / "harness" / "killmine.py"
 
 
 def split_cmds(argv):
@@ -26,6 +27,16 @@ def split_cmds(argv):
     if cur:
         cmds.append(cur)
     return cmds
+
+
+def normalize_cmd(cmdv):
+    if cmdv and cmdv[0] in ("python", "python3"):
+        return [sys.executable, *cmdv[1:]]
+    return list(cmdv)
+
+
+def is_pass(rc, ver):
+    return rc == 0 and ver.upper().startswith("PASS")
 
 
 def verdict(path):
@@ -49,6 +60,31 @@ def verdict(path):
     return "UNKNOWN"
 
 
+def stop_job(proc, port):
+    """Terminate the job's process tree and close any emulator owned on LT_PORT."""
+    if proc.poll() is None:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(proc.pid)], capture_output=True)
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+    try:
+        rc = proc.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        rc = proc.wait()
+    if KILLMINE.is_file():
+        env = os.environ.copy()
+        env["LT_PORT"] = str(port)
+        subprocess.run([sys.executable, str(KILLMINE)], env=env, capture_output=True)
+    return rc
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--jobs", type=int, default=1)
@@ -66,18 +102,16 @@ def main(argv=None):
 
     LOGS.mkdir(parents=True, exist_ok=True)
     pending = list(enumerate(cmds))
-    running = {}  # port -> (idx, proc, logf, path, t0, name)
+    running = {}  # port -> (idx, proc, logf, path, t0, tag, cmdv)
     results = [None] * len(cmds)
 
     def launch(idx, cmdv):
-        port = args.port_base + (len(running) % max(1, args.jobs))
-        # find a free port slot
         used = set(running)
         port = args.port_base
         while port in used:
             port += 1
+        actual_cmd = normalize_cmd(cmdv)
         name = Path(cmdv[0]).stem
-        # include a distinguishing arg when same script runs with different args
         extra = [a for a in cmdv[1:] if not a.startswith("-")][:2]
         tag = "_".join([name] + [Path(a).stem for a in extra])[:60]
         log = LOGS / f"regr_par_{idx}_{tag}.out"
@@ -85,34 +119,44 @@ def main(argv=None):
         env = os.environ.copy()
         env["LT_PORT"] = str(port)
         env.setdefault("PYTHONIOENCODING", "utf-8")
-        proc = subprocess.Popen(cmdv, cwd=args.cwd, stdout=lf, stderr=subprocess.STDOUT, env=env)
+        popen_kwargs = dict(cwd=args.cwd, stdout=lf, stderr=subprocess.STDOUT, env=env)
+        if os.name == "nt":
+            popen_kwargs["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP
+        else:
+            popen_kwargs["start_new_session"] = True
+        proc = subprocess.Popen(actual_cmd, **popen_kwargs)
         running[port] = (idx, proc, lf, log, time.time(), tag, cmdv)
         print(f"START [{idx}] port={port} {' '.join(cmdv)}", flush=True)
 
-    while pending or running:
-        while pending and len(running) < max(1, args.jobs):
-            idx, cmdv = pending.pop(0)
-            launch(idx, cmdv)
-        time.sleep(0.2)
+    try:
+        while pending or running:
+            while pending and len(running) < max(1, args.jobs):
+                idx, cmdv = pending.pop(0)
+                launch(idx, cmdv)
+            time.sleep(0.2)
+            for port, (idx, proc, lf, log, t0, tag, cmdv) in list(running.items()):
+                rc = proc.poll()
+                timed_out = rc is None and (time.time() - t0) > args.timeout
+                if timed_out:
+                    rc = stop_job(proc, port)
+                if rc is None:
+                    continue
+                lf.close()
+                v = "TIMEOUT" if timed_out else verdict(log)
+                dt = time.time() - t0
+                results[idx] = dict(idx=idx, port=port, rc=rc, verdict=v, seconds=round(dt, 1), log=str(log), cmd=cmdv)
+                print(f"DONE  [{idx}] port={port} rc={rc} {dt:.1f}s {v} :: {' '.join(cmdv)}", flush=True)
+                del running[port]
+    except KeyboardInterrupt:
         for port, (idx, proc, lf, log, t0, tag, cmdv) in list(running.items()):
-            rc = proc.poll()
-            timed_out = rc is None and (time.time() - t0) > args.timeout
-            if timed_out:
-                proc.kill()
-                rc = proc.wait()
-            if rc is None:
-                continue
+            stop_job(proc, port)
             lf.close()
-            v = "TIMEOUT" if timed_out else verdict(log)
-            dt = time.time() - t0
-            results[idx] = dict(idx=idx, port=port, rc=rc, verdict=v, seconds=round(dt, 1), log=str(log), cmd=cmdv)
-            print(f"DONE  [{idx}] port={port} rc={rc} {dt:.1f}s {v} :: {' '.join(cmdv)}", flush=True)
-            del running[port]
+        return 130
 
     print("\nSUMMARY")
     bad = 0
     for r in results:
-        ok = r["rc"] == 0 and ("PASS" in r["verdict"].upper() or r["verdict"] in ("UNKNOWN",))
+        ok = is_pass(r["rc"], r["verdict"])
         if not ok:
             bad += 1
         mark = "PASS" if ok else "FAIL"

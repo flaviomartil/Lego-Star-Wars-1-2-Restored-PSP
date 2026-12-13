@@ -18,10 +18,9 @@ def ok_all(r):
     return ok
 
 def fps_check():
-    # frame rate is only meaningful at normal speed in a windowed run
-    if lt.fast.MAC and not os.environ.get('PPSSPP_WINDOW'): return None
-    if getattr(f, 'fast_on', False) or getattr(f, 'fast_ok', False): return None
-    n0 = U(0x25b104); t = time.time(); time.sleep(2); return round((U(0x25b104) - n0) / max(0.001, time.time() - t))
+    n0 = U(0x25b104); t = time.time(); time.sleep(2)
+    if not time.bound() and (getattr(f, 'fast_on', False) or (lt.fast.MAC and not os.environ.get('PPSSPP_WINDOW'))): return None
+    return round((U(0x25b104) - n0) / max(0.001, time.time() - t))
 for aid, name in jobs:
     if str(aid) in done: continue
     r = dict(name=name, want=want.get(name.lower(), 0))
