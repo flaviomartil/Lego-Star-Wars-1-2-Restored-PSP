@@ -17,9 +17,9 @@
  *     Episode4Ending_A cutscene) puts the stock 0 back. Nothing is polled anywhere else.
  *  lsw1_diner_tick: a port of the Cantina's open logic (0x156c14..0x156dec) with LSW1's floor type. LSW1 opens its
  *     shop the same way (Diner frame 0x24f008: a human player (+0x204 & 0x80) on the ground (+0x27d), idle
- *     ((+0xec8)->+0x7db == -1), on floor type 0x1b (+0x281), then menu 0xc). map_e.ter has exactly one 0x1b quad, the grey-outlined pad (x -0.42..0.69,
- *     z 0..4.23); the PSP engine writes the floor type into +0x295 for any type, so the Cantina's test with 0x1b in
- *     place of 0xe is LSW1's test. (Issue #35: the earlier "COUNTERA/B locators + 0.4" box was a guess; those
+ *     ((+0xec8)->+0x7db == -1), on floor type 0x1b (+0x281), then menu 0xc). map_e.ter has exactly one 0x1b quad,
+ *     the grey-outlined pad (x -0.42..0.69, z 0..4.23); the PSP engine writes the floor type into +0x295 for any
+ *     type, so the Cantina's test with 0x1b in place of 0xe is LSW1's test. (Issue #35: the earlier "COUNTERA/B locators + 0.4" box was a guess; those
  *     locators are where customers stand at the counter, and the shop opened from out in the room.)
  *     Same globals: shop-open flag, re-arm byte (step off the pad before it reopens),
  *     0.6 s cooldown. Per-frame because the stock trigger is per-frame; it runs only while the Diner is loaded.
