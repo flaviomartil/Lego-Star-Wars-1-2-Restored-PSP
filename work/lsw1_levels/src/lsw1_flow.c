@@ -496,6 +496,7 @@ static void area_start_body(u32 *regs)
 void lsw1_area_start_hook(u32 *regs)
 {
     area_start_body(regs);
+    ret_party = 0;                      /* #34: the Diner's load (0x127ae8) is over: a set-up flag left unused ends here */
     lsw1_moves_side(ctx_level >= 0 || diner_now((u8 *)regs[R_S6]));
     lsw1_obsfx_start((u8 *)regs[R_S6]); lsw1_fx_start();
     lsw1_grid_area();                   /* the character grid shows the page of this game */
