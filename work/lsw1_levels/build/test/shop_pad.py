@@ -3,10 +3,11 @@
 LSW1 (Diner frame 0x24f008) opens the shop when a human player stands idle on the ground on floor type 0x1b; the port makes
 the Cantina's test with that type (lsw1_shop2.c). This test enters the Diner as a player does (pause menu entry), then
 stands player 1 on several spots and reads, for each: the floor type under the player (+0x295) and whether the shop opened
-(menu depth / shop flag). PASS: the shop opens on every spot over the 0x1b quad and on none of the others, among them the
-old guessed box at the counter (-7.8, 0.6), which opened it before the fix.
+(menu depth / shop flag). PASS: the shop opens on every spot over the 0x1b quad and on none of the others. Four of the
+others are inside the old guessed box (COUNTERA/B locators + 0.4: x -8.89..-6.64, z -0.22..1.41) but off the strip, so the
+box opened the shop there before the fix.
 usage: python shop_pad.py"""
-import os, sys, time
+import os, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools')); sys.path.insert(0, HERE)
 import check_level_end as C

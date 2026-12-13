@@ -16,8 +16,8 @@
  *     (record+0x1c), the slot the engine provides for exactly this. Any other load of area 59 (the stock
  *     Episode4Ending_A cutscene) puts the stock 0 back. Nothing is polled anywhere else.
  *  lsw1_diner_tick: a port of the Cantina's open logic (0x156c14..0x156dec) with LSW1's floor type. LSW1 opens its
- *     shop the same way (Diner frame 0x24f008: a human player on the ground (+0x27d), idle (+0x7db == -1), on floor
- *     type 0x1b (+0x281), then menu 0xc). map_e.ter has exactly one 0x1b quad, the grey-outlined pad (x -0.42..0.69,
+ *     shop the same way (Diner frame 0x24f008: a human player (+0x204 & 0x80) on the ground (+0x27d), idle
+ *     ((+0xec8)->+0x7db == -1), on floor type 0x1b (+0x281), then menu 0xc). map_e.ter has exactly one 0x1b quad, the grey-outlined pad (x -0.42..0.69,
  *     z 0..4.23); the PSP engine writes the floor type into +0x295 for any type, so the Cantina's test with 0x1b in
  *     place of 0xe is LSW1's test. (Issue #35: the earlier "COUNTERA/B locators + 0.4" box was a guess; those
  *     locators are where customers stand at the counter, and the shop opened from out in the room.)
@@ -43,7 +43,6 @@ extern int  GAMED1_item_menu_top(void);       /* 0x000c639c */
 extern void GAMED1_ui_enter(void);            /* 0x0014ed50 */
 extern void GAMED1_ui_leave(void);            /* 0x00140d20 */
 extern void GAMED1_menu_push(int id, int a, int b);     /* 0x000c2738 */
-extern u8  *GAMED1_loc_find(void *ai, const char *name);   /* 0x000d85b4 */
 extern volatile u32 GAMED1_players[8];        /* 0x002498dc */
 extern u8   GAMED1_save[];                    /* 0x0036e880 */
 extern u8   GAMED1_save_shadow[];             /* 0x00383e48 */

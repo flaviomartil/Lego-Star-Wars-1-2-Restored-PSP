@@ -63,7 +63,7 @@ ends_lane() { pt=$(port $1)
     clean $pt
   done; }
 # the rest: NAME GFX script args, longest first (the lanes take the next one that is free); printed in this file's old order
-REST="kits:$G_KITS:kits_diner.py targets:$G_REST:targets_diner.py crowd:$G_REST:crowd.py pages:$G_REST:shop_pages.py status:$G_REST:status_pages.py
+REST="kits:$G_KITS:kits_diner.py targets:$G_REST:targets_diner.py crowd:$G_REST:crowd.py pages:$G_REST:shop_pages.py pad:$G_REST:shop_pad.py status:$G_REST:status_pages.py
  icons:$G_REST:ship_icons.py hover:$G_REST:yoda_hover.py,282 grid:$G_REST:grid_pages.py,diner gridc:$G_REST:grid_pages.py,cantina shop:$G_REST:shop_save.py
  info:$G_REST:diner_info.py skits:$G_REST:status_kits.py slsw2:$G_REST:status_lsw2.py story_1:$G_REST:story_only.py,door_to_E1_04,1,start
  bonus60:$G_REST:realwarp.py,60,-1,1 bonus62:$G_REST:realwarp.py,62,-1,1 bonus119:$G_REST:realwarp.py,119,-1,1 bonus121:$G_REST:realwarp.py,121,-1,1

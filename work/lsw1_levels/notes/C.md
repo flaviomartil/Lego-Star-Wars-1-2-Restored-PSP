@@ -140,6 +140,8 @@ except one piece: what opens the shop at the Diner counter. That piece is listed
 - **Why the Diner shop pad walked the player** (LSW1-PSP, hub on area 176). This is a deduction from the data, not
   verified in an emulator:
   - LSW1's map_e.ai2 has COUNTERA_0..2 / COUNTERB_0..2 at x -7.0..-8.5, z 0.18..1.0. That is exactly the studded pad.
+    (Wrong, issue #35: these are where customers stand at the counter; the shop pad is map_e.ter's one floor-type
+    0x1b quad, see "Shop trigger (D1)".)
     The two points the player was walked between are next to them.
   - LSW2's counter code found those 3 pairs and put the player into its "go to counter, wait to be served" loop.
   - The serve that ends the loop never happens. The barman (char 16 at Barman_Origin) is never spawned there, and
@@ -240,12 +242,11 @@ Closes "Left (shop)" items 1-3 above. C's files are unchanged.
     - installs `lsw1_diner_tick` at area 59's record +0x1c.
   - Any other area start removes it again. Area 59 as the stock Episode4Ending_A gets its stock 0 back.
 - **lsw1_diner_tick:** a 1:1 port of 0x156c14..0x156dec. The only change is the floor type: 0xe becomes LSW1's 0x1b.
-  LSW1's Diner frame 0x24f008 opens its shop (menu 0xc) when a human player is on the ground (+0x27d), idle
-  (+0x7db == -1) and on floor type 0x1b (+0x281): the Cantina's test. map_e.ter has one 0x1b quad, the grey-outlined
+  LSW1's Diner frame 0x24f008 opens its shop (menu 0xc) when a human player (+0x204 & 0x80) is on the ground
+  (+0x27d), idle ((+0xec8)->+0x7db == -1) and on floor type 0x1b (+0x281): the Cantina's test. map_e.ter has one 0x1b quad, the grey-outlined
   pad (x -0.42..0.69, z 0..4.23). Until issue #35 the test was a box around the COUNTERA/B locators plus 0.4 (a guess:
   those are where customers stand at the counter), so the shop opened from out in the room. It uses the same globals:
-  open flag + HUD hide, re-arm, cooldown,
-  0x10ac38 == -1.
+  open flag + HUD hide, re-arm, cooldown, 0x10ac38 == -1.
   - **Why it is per-frame:** the stock trigger is a per-frame poll in exactly this engine slot. There is no
     event. It runs only while the Diner is loaded, and costs a few compares per frame.
   - **Open:** `lsw1_shop_enter()` (C), the shadow copy, flag, ui_enter/leave, menu_push(0xe), then the same four
