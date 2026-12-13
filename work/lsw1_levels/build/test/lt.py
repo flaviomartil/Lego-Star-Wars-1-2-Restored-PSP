@@ -3,6 +3,7 @@ r"""LSW1-levels single-player test helpers (2026-12-07).  Uses the project's PPS
 this folder, never work\harness.
 usage: tools\venv\Scripts\python.exe work\lsw1_levels\build\test\lt.py <stage> [args]"""
 import json, os, struct, sys, time
+import emuclock as time   # game-time waits (see emuclock.py)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'harness'))
@@ -37,7 +38,7 @@ def area(f):
 def pos(f):
     p = f.player()
     if p < 0x08800000: return None
-    return [round(v, 3) for v in (f.read_f32(p + 0x6c), f.read_f32(p + 0x70), f.read_f32(p + 0x74))]
+    return [round(v, 3) for v in struct.unpack('<3f', f.read(p + 0x6c, 12))]   # one request (a 2.0 debugger read waits for a frame end)
 
 def shot(f, name):
     if fast.MAC and not os.environ.get('PPSSPP_WINDOW'): return None      # headless on macOS: no pictures
@@ -46,8 +47,8 @@ def shot(f, name):
         except Exception as e: print('shot %s failed (%s)' % (name, e), flush=True); time.sleep(1)
 
 def wait_area(f, want, timeout, presses_max=3):
-    deadline = f.ticks() + timeout * fast.TICKS_PER_FRAME; k = 0; presses = 0; pend = None; crawl_presses = 0
-    while f.ticks() < deadline:
+    t = time.time(); k = 0; presses = 0; pend = None; crawl_presses = 0
+    while time.time() - t < timeout:
         f.wait_frames(30)
         if area(f) == want and f.player() > 0x08800000 and f.read_u32(NEXT_LEVEL) == 0xffffffff:
             f.wait_frames(120); return True
@@ -56,8 +57,8 @@ def wait_area(f, want, timeout, presses_max=3):
         # a story crawl (e.g. the chapter's opening text) holds the area change until START, with the old player still set;
         # an ordinary load can take ~40 s too (Cruiser_F), so only after 20 s in that state and at most 8 presses
         if area(f) == want and f.read_u32(NEXT_LEVEL) != 0xffffffff:
-            if pend is None: pend = f.ticks()
-            if f.ticks() - pend > 20 * fast.TICKS_PER_FRAME and k % 6 == 0 and crawl_presses < 8: f.press("start", wait=False); crawl_presses += 1
+            if pend is None: pend = time.time()
+            if time.time() - pend > 20 and k % 6 == 0 and crawl_presses < 8: f.press("start", wait=False); crawl_presses += 1
         else: pend = None
     return False
 
@@ -72,9 +73,9 @@ def walk_across(f, px, pz, sign, want, shotname, axis=0, y=0.05):
         f.teleport(*at(0.3), hold=0.2); f.wait_frames(5)
         if best is None or dxm > best[0]: best = (dxm, sx, sy)
     _, sx, sy = best
-    f.stick(sx, sy); deadline = f.ticks() + 4 * fast.TICKS_PER_FRAME; nl = 0xffffffff; done = False
+    f.stick(sx, sy); t = time.time(); nl = 0xffffffff; done = False
     lim = px if axis == 0 else pz
-    while f.ticks() < deadline:
+    while time.time() - t < 4:
         f.wait_frames(4); nl = f.read_u32(NEXT_LEVEL); p = pos(f)
         if not done and p and p[axis] * sign > (lim - 0.1) * sign: shot(f, shotname); done = True
         if nl != 0xffffffff or area(f) == want: break
@@ -137,8 +138,8 @@ def stage_todiner():
         d = ((p1[0] - p0[0]) * dx_ + (p1[2] - p0[2]) * dz_) / n
         f.teleport(bx, y, bz, hold=0.2); f.wait_frames(5)
         if best is None or d > best[0]: best = (d, sx, sy)
-    f.stick(best[1], best[2]); deadline = f.ticks() + 5 * fast.TICKS_PER_FRAME; nl = 0xffffffff
-    while f.ticks() < deadline:
+    f.stick(best[1], best[2]); t = time.time(); nl = 0xffffffff
+    while time.time() - t < 5:
         f.wait_frames(4); nl = f.read_u32(NEXT_LEVEL)
         if nl != 0xffffffff: break
     f.stick(0, 0)

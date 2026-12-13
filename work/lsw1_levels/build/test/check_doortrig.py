@@ -2,7 +2,8 @@
 P1 is teleported onto one pad and the partner into the same room; the partner AI must walk onto the other pad (jedi.scp: PlayerOnDoorTrigger ->
 GoToDoorTrigger) and the door must unlock/open. Prints pad +0x24 states, door +0x8b (locked bit 2) / +0x24.
 usage: check_doortrig.py [area door pad [time]]  (default negotiations_a mini_door1 mini_pad_1 40)"""
-import os, sys, time, struct
+import os, sys, struct
+import emuclock as time   # game-time waits (see emuclock.py)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools'))
 import check_level_end as C
 lt = C.lt
@@ -62,15 +63,27 @@ if c2 > 0x08800000:
     for n_, v_ in enumerate((pos[0], pos[1] + 0.05, pos[2] - 1.5)): f.write_u32(c2 + 0x6c + 4 * n_, struct.unpack('<I', struct.pack('<f', v_))[0])
 others = [g for g in (gizmo(f, pad[:-1] + c) for c in 'abcdef123456789' if pad[:-1] + c != pad) if g]
 print('other pads', [[round(v, 2) for v in gpos(f, g)[0]] for g in others])
-if os.environ.get('DT_FORCE'):                        # as in play: build a Force object first (Retake_B's form_a1 is the platform
-    import special_vis as SV                            # over the gap the party crosses: its nav links only open once it is built)
-    have_ = SV.specials(f); nm_ = os.environ['DT_FORCE']
-    k_ = next((k for k in have_ if k.lower() == nm_.lower()), None)
-    if k_:
-        fl_, fp_, rec_ = have_[k_]
-        SV.walk(f, (fp_[0] + 0.9, fp_[1] + 0.05, fp_[2]), (fp_[0], fp_[2]), frames=48)
-        f.hold('circle'); f.wait_frames(360); f.hold('circle', False); f.wait_frames(60)
-    print('force', nm_, 'found', bool(k_), 'flags %x' % (f.read_u32(rec_ + 0xb8) if k_ else 0), flush=True)
+if os.environ.get('DT_FORCE'):                        # as in play: build Force objects first (Retake_B: form_a1 is the platform the
+    import special_vis as SV                            # Jedi cross, zipup_hook1 the hook of Panaka's and Padme's zip line, r2_ramp_main3
+    sd_ = float(os.environ.get('DT_FORCE_DX', '-0.95'))  # the vent Anakin takes; level.scp opens each nav link once the object is built)
+    for nm_ in (x.strip() for x in os.environ['DT_FORCE'].split(',')):       # NAME, NAME@DX (approach from x + DX) or NAME@zDZ (from z + DZ)
+        nm_, _, ap_ = nm_.partition('@'); dx_, dz_ = (0.0, float(ap_[1:])) if ap_.startswith('z') else (float(ap_) if ap_ else sd_, 0.0)
+        have_ = SV.specials(f); k_ = next((k for k in have_ if k.lower() == nm_.lower()), None)
+        if k_:                                           # built: its flags (0x206 -> 4) or its animation frame (+0xc4 -> +0x4c,
+            def st_():                                   # form_a1 runs 1 -> 64) changed. The specials array can move: read it anew
+                e_ = SV.specials(f)[k_]; an_ = f.read_u32(e_[2] + 0xc4)
+                return e_[0], (struct.unpack('<f', f.read(an_ + 0x4c, 4))[0] if 0x08800000 < an_ < 0x0c000000 else -1.0), e_[1]
+            s0_ = st_(); fp_ = s0_[2]
+            for t_, (ax_, az_) in enumerate([(dx_, dz_), (-dx_, -dz_), (0.0, 0.95), (0.0, -0.95)]):
+                # P1 walks from that side towards it and stops 0.45 short (its centre can be over a gap: form_a1 bridges
+                # one), facing it, then holds the Force as a player holds circle
+                n_ = (ax_ * ax_ + az_ * az_) ** 0.5 or 1.0
+                SV.walk(f, (fp_[0] + ax_, fp_[1] + 0.1, fp_[2] + az_), (fp_[0] + 0.45 * ax_ / n_, fp_[2] + 0.45 * az_ / n_), frames=48)
+                f.hold('circle'); f.wait_frames(360); f.hold('circle', False); f.wait_frames(60)
+                s1_ = st_()
+                if s1_[:2] != s0_[:2]: break
+            print('force', nm_, 'found True', 'flags %x -> %x' % (s0_[0], s1_[0]), 'frame %.1f -> %.1f' % (s0_[1], s1_[1]), 'tries', t_ + 1, flush=True)
+        else: print('force', nm_, 'found False', flush=True)
 if os.environ.get('DT_GATHER'):                      # as in play: P1 first waits in the middle of the pads so the party can follow
     pads_ = [gpos(f, g)[0] for g in [p] + others]; cx_ = sum(q[0] for q in pads_) / len(pads_); cz_ = sum(q[2] for q in pads_) / len(pads_)
     f.teleport(cx_, pos[1] + 0.05, cz_, hold=0.3); f.wait_frames(60 * int(os.environ['DT_GATHER']))
@@ -81,10 +94,35 @@ if os.environ.get('DT_PARTY') == '1' and not os.environ.get('DT_NOPLACE'):   # t
         c_ = base_ + i_ * C.CSTRIDE
         if c_ in (f.read_u32(0x2498dc), c2) or f.read_u32(c_ + 0x208) & 1 or not f.read_u32(c_ + 0x20c) & 1: continue
         f.write(c_ + 0x6c, struct.pack('<3f', pos[0] + 0.6 * (j_ - 1.5), pos[1] + 0.05, pos[2] - 2.0)); j_ += 1
+def trace_(n_=40, step_=3):                            # DT_TRACE=slot: that party member's position (and with DT_AI its pad, snap timer, script state)
+    ch_ = f.read_u32(0x2498dc + 4 * int(os.environ['DT_TRACE'])); rows = []
+    for _ in range(n_):
+        row_ = [round(v, 3) for v in struct.unpack('<3f', f.read(ch_ + 0x6c, 12))]
+        if os.environ.get('DT_TRACE_DT'): row_.append(round(struct.unpack('<f', f.read(0x25de28, 4))[0], 4))   # GAME_dt
+        if os.environ.get('DT_TRACE_Y'): row_.append([round(struct.unpack('<f', f.read(ch_ + o_ + 4, 4))[0], 3) for o_ in (0x90, 0x9c, 0xa8)])   # y of the other position copies
+        if os.environ.get('DT_AI'):
+            for i_ in range(24):
+                e_ = int(os.environ['DT_AI'], 16) + int(os.environ.get('DT_AI_SZ', '44')) * i_; cr_ = f.read_u32(e_)
+                if 0x08800000 < cr_ < 0x0c000000 and f.read_u32(f.read_u32(cr_ + 0xac)) == ch_:
+                    row_ += [struct.unpack('<b', f.read(e_ + 8, 1))[0], round(struct.unpack('<f', f.read(e_ + 28, 4))[0], 2)]   # pad, snap timer
+        row_.append(C.cstr(f, f.read_u32(f.read_u32(ch_ + 0x2c0) + 0x18), 16))
+        if os.environ.get('DT_DT'):                   # lsw1_cmds.c g_dt[0]: DT_DT = its address; each pad's state and reservation (resv)
+            t_ = int(os.environ['DT_DT'], 16); np_ = int(os.environ.get('DT_NPAD', '5')); mp_ = int(os.environ.get('DT_MAXPAD', '12'))
+            row_.append([(f.read_u32(f.read_u32(t_ + 8 + 4 * k_) + 0x24), round(struct.unpack('<f', f.read(t_ + 8 + 4 * mp_ + 8 + 4 + 4 * k_, 4))[0], 2)) for k_ in range(np_)])
+        rows.append(row_); f.wait_frames(step_)
+    for r_ in rows: print('   trace', r_, flush=True)
+if os.environ.get('DT_FREEPAD') == '1':             # as in play: P1 takes a free pad (Kashyyyk_A: with the bridges built a Wookiee
+    for g_ in [p] + others:                            # can reach mini_pad_1 first)
+        if st(g_)[0] == 0 and not f.read_u32(g_ + 0x38):
+            if g_ != p: others = [p] + [x for x in others if x != g_]; p = g_
+            pos = gpos(f, p)[0]; break
+    print('P1 pad', [round(v, 2) for v in pos], flush=True)
+if os.environ.get('DT_TRACE'): trace_(10, 2)              # just before and the first 2 s after P1 is on the pad
 f.teleport(pos[0], pos[1] + 0.05, pos[2], hold=0.3)    # once: P1 stands on the pad as a player would (re-teleporting
 if os.environ.get('DT_GOD') == '1':
     for c_ in (f.read_u32(0x2498dc), f.read_u32(0x2498dc + 4)):
         if c_ > 0x08800000: f.write(c_ + 0xed0, struct.pack('<f', 10.0))
+if os.environ.get('DT_TRACE'): trace_(60, 2)
 t0 = time.time(); ok = False                            # every second lifted him off: the pad never got past state 1)
 while time.time() - t0 < limit:
     hp = [f.read(c + 0xf35, 1)[0] if c > 0x08800000 else None for c in (f.read_u32(0x2498dc), f.read_u32(0x2498dc + 4))]
@@ -113,7 +151,8 @@ while time.time() - t0 < limit:
             pp_ = f.read_u32(cr_ + 0xac); ch_ = f.read_u32(pp_) if 0x08800000 < pp_ < 0x0c000000 else 0
             party_ = [f.read_u32(0x2498dc + 4 * k_) for k_ in range(8)]
             rows.append((party_.index(ch_) if ch_ and ch_ in party_ else None, struct.unpack('<b', f.read(e_ + 8, 1))[0],
-                         [round(x, 2) for x in struct.unpack('<3f', f.read(e_ + 16, 12))]))
+                         [round(x, 2) for x in struct.unpack('<3f', f.read(e_ + 16, 12))])
+                        + ((hex(cr_), round(struct.unpack('<f', f.read(e_ + 28, 4))[0], 2)) if os.environ.get('DT_AI_ALL') else ()))   # creature, snap timer
         print('   g_ai (party slot, pad, target)', rows, flush=True)
     if os.environ.get('DT_PARTY') == '1':             # where the party members are (story: they walk to the other pads)
         base_ = f.read_u32(C.CHARS); n_ = f.read_u32(C.NCHARS)
@@ -122,7 +161,13 @@ while time.time() - t0 < limit:
     if st(d)[0] != 0 or not (st(d)[1] & 2): ok = True; break
     time.sleep(1)
 if ok: print('door opened with pads', [st(p)[0]] + [st(g)[0] for g in others])
-if os.environ.get('DT_SCAN') == '1' and not ok:                  # find lsw1_cmds.c g_ai (28-byte {cr, dt, pad, wait, tgt}) by its contents
+if os.environ.get('DT_TRACE') and not ok: trace_()
+if os.environ.get('DT_DUMP') and not ok:            # DT_DUMP=dir: each party member's character record (0xf68 bytes) for offline comparison
+    os.makedirs(os.environ['DT_DUMP'], exist_ok=True)
+    for k_ in range(8):
+        c_ = f.read_u32(0x2498dc + 4 * k_)
+        if c_: open(os.path.join(os.environ['DT_DUMP'], 'char%d.bin' % k_), 'wb').write(f.read(c_, 0xf68))
+if os.environ.get('DT_SCAN') == '1' and not ok:                  # find lsw1_cmds.c g_ai (44-byte l1_ai {cr, dt, pad, wait, tgt, snapt, lastd, stall, straight}) by its contents
     party_ = [f.read_u32(0x2498dc + 4 * k_) for k_ in range(8)]
     lo_, hi_ = 0x260000, 0x500000; blob_ = b''.join(f.read(lo_ + q_, 0x10000) for q_ in range(0, hi_ - lo_, 0x10000)); seen_ = {}
     for o_ in range(0, len(blob_) - 28, 4):

@@ -1,6 +1,7 @@
 """Podrace, Gunship Cavalry, Battle over Coruscant: one entry in the Diner's chapter menu (LSW1 has no free play there); another chapter: two.
 usage: story_only.py DOOR ONLY(1/0) [start]"""
 import os, sys, struct, time
+import emuclock as time   # game-time waits (see emuclock.py)
 DOOR, ONE = sys.argv[1], sys.argv[2] == '1'; START = 'start' in sys.argv; sys.argv = sys.argv[:1]
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'diner_info.py'), encoding='utf-8').read(); exec(src[:src.index("try:\n    print('save loaded'")])
 bad = []; cur = lambda: f.read_u32(0x25e1d4)

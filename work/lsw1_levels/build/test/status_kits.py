@@ -1,5 +1,6 @@
 """Models on the status screen (lsw1_statuskits.c). args: scenario[:TJ before[:TJ now[:kits]]], env SHOTDIR, AREA/ST/LVL"""
 import os, sys, time, struct
+import emuclock as time   # game-time waits (see emuclock.py)
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'status_pages.py'), encoding='utf-8').read()
 exec(src[:src.index("# name: (area")])
 RES = 0x253a90; A, ST, lvl = os.environ.get('AREA', 'negotiations_a'), os.environ.get('ST', 'negotiations_status'), int(os.environ.get('LVL', 32)); R = {}

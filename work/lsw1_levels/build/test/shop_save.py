@@ -1,5 +1,6 @@
 """Buy a hint in Dexter's shop, leave (saves), start the game again: the purchase, the studs and unlocks are still there."""
 import os, time, glob
+import emuclock as time   # game-time waits (see emuclock.py)
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'shop_pages.py'), encoding='utf-8').read()
 exec(src[:src.index("try:\n    enter_diner()")])
 SD = os.path.join(C.ROOT, 'work', 'testgame', '_memstick', os.environ.get('LT_PORT', '45011'), 'PSP', 'SAVEDATA') if __import__('sys').platform == 'darwin' else os.path.join(C.ROOT, 'PPSSPP', 'memstick', 'PSP', 'SAVEDATA'); stamp = lambda: max([os.path.getmtime(p) for p in glob.glob(SD + '/ULUS10155*/*')] or [0])   # 0: no save yet (a new memory stick)

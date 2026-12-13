@@ -1,0 +1,146 @@
+diff --git a/Core/Debugger/WebSocket/GameSubscriber.cpp b/Core/Debugger/WebSocket/GameSubscriber.cpp
+index 653b873..e542b39 100644
+--- a/Core/Debugger/WebSocket/GameSubscriber.cpp
++++ b/Core/Debugger/WebSocket/GameSubscriber.cpp
+@@ -29,6 +29,7 @@
+ #include <unistd.h>
+ #endif
+ 
++#include <atomic>
+ #include <memory>
+ #include <mutex>
+ 
+@@ -238,9 +239,47 @@ static uint32_t GetOwnProcessID() {
+ #endif
+ }
+ 
++// LSW port: save states for test checkpoints (the 1.20.4 port's requests, kept for its tools; game.state.* does the same).
++// The request only queues the operation; PPSSPP runs it at the next SaveState::Process(), which also happens while the CPU
++// is stepping, so a client pauses (cpu.stepping), polls savestate.status until done is true, then resumes.
++// Params: path (file). Status: done, ok, message.
++static std::atomic<int> g_lswStateSeq{0}, g_lswStateDone{0};
++static std::atomic<bool> g_lswStateOk{false};
++static std::mutex g_lswStateMsgLock; static std::string g_lswStateMsg;
++static void LswStateRequest(DebuggerRequest &req, bool save) {
++	if (PSP_GetBootState() != BootState::Complete)
++		return req.Fail("Game not running");
++	std::string path;
++	if (!req.ParamString("path", &path))
++		return;
++	int seq = ++g_lswStateSeq;
++	auto cb = [seq](SaveState::Status status, std::string_view message, std::string_view) {
++		{ std::lock_guard<std::mutex> guard(g_lswStateMsgLock); g_lswStateMsg = std::string(message); }
++		g_lswStateOk = status == SaveState::Status::SUCCESS;
++		g_lswStateDone = seq;
++	};
++	if (save) SaveState::Save(Path(path), -1, cb);
++	else SaveState::Load(Path(path), -1, cb);
++	JsonWriter &json = req.Respond();
++	json.writeInt("seq", seq);
++}
++void WebSocketSaveStateSave(DebuggerRequest &req) { LswStateRequest(req, true); }
++void WebSocketSaveStateLoad(DebuggerRequest &req) { LswStateRequest(req, false); }
++void WebSocketSaveStateStatus(DebuggerRequest &req) {
++	JsonWriter &json = req.Respond();
++	json.writeInt("seq", g_lswStateSeq);
++	json.writeBool("done", g_lswStateDone == g_lswStateSeq);
++	json.writeBool("ok", g_lswStateOk);
++	std::lock_guard<std::mutex> guard(g_lswStateMsgLock);
++	json.writeString("message", g_lswStateMsg);
++}
++
+ DebuggerSubscriber *WebSocketGameInit(DebuggerEventHandlerMap &map) {
+ 	auto p = new WebSocketGameState();
+ 	map["game.reset"] = &WebSocketGameReset;
++	map["savestate.save"] = &WebSocketSaveStateSave;   // LSW port: save / load a state file (test checkpoints)
++	map["savestate.load"] = &WebSocketSaveStateLoad;
++	map["savestate.status"] = &WebSocketSaveStateStatus;
+ 	map["game.status"] = &WebSocketGameStatus;
+ 	map["game.state.load"] = [p](DebuggerRequest &req) { p->StateOperation(req, StateOp::LOAD); };
+ 	map["game.state.save"] = [p](DebuggerRequest &req) { p->StateOperation(req, StateOp::SAVE); };
+diff --git a/Core/Debugger/WebSocket/GameSubscriber.h b/Core/Debugger/WebSocket/GameSubscriber.h
+index d5807d1..7b915d5 100644
+--- a/Core/Debugger/WebSocket/GameSubscriber.h
++++ b/Core/Debugger/WebSocket/GameSubscriber.h
+@@ -22,6 +22,9 @@
+ DebuggerSubscriber *WebSocketGameInit(DebuggerEventHandlerMap &map);
+ 
+ void WebSocketGameReset(DebuggerRequest &req);
++void WebSocketSaveStateSave(DebuggerRequest &req);
++void WebSocketSaveStateLoad(DebuggerRequest &req);
++void WebSocketSaveStateStatus(DebuggerRequest &req);
+ void WebSocketGameStatus(DebuggerRequest &req);
+ void WebSocketGameSpeedGet(DebuggerRequest &req);
+ void WebSocketGameSpeedSet(DebuggerRequest &req);
+diff --git a/Core/MemFault.cpp b/Core/MemFault.cpp
+index 7abbf8f..3dc9072 100644
+--- a/Core/MemFault.cpp
++++ b/Core/MemFault.cpp
+@@ -18,6 +18,7 @@
+ #include "ppsspp_config.h"
+ 
+ #include <cstdint>
++#include <cstdlib>
+ #include <unordered_set>
+ #include <sstream>
+ 
+@@ -56,7 +57,8 @@
+ namespace Memory {
+ 
+ static int64_t g_numReportedBadAccesses = 0;
+-static const int MAX_IGNORED_ACCESSES_PER_FRAME = 1000;
++// LSW port: env LSW_BAD_ACCESS_LIMIT overrides the limit (the test harness logs every bad access instead of halting at 1000)
++static const int MAX_IGNORED_ACCESSES_PER_FRAME = getenv("LSW_BAD_ACCESS_LIMIT") ? atoi(getenv("LSW_BAD_ACCESS_LIMIT")) : 1000;
+ static int g_numIgnoredAccessesThisFrame = 0;
+ static int g_ignoredAccessesVCount = -1;
+ const uint8_t *g_lastCrashAddress;
+@@ -333,7 +335,12 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
+ 		CountIgnoredBadAccess();
+ 		if (!info.isMemoryWrite) {
+ 			// It was a read. Fill the destination register with 0.
+-			// TODO
++#if PPSSPP_ARCH(ARM64) && defined(CTX_REG)
++			// LSW port: an ignored integer load reads 0, as the checked (slow memory) path does; leaving the register as it was
++			// sent the game on through garbage pointers. x29/x30 (fp/lr) and xzr are never load targets of the guest's code here.
++			if (info.isIntegerLoadStore && info.Rt < 29)
++				context->CTX_REG(info.Rt) = 0;
++#endif
+ 		}
+ 		// Move on to the next instruction. Note that handling bad accesses like this is pretty slow.
+ 		context->CTX_PC += info.instructionSize;
+@@ -342,6 +349,8 @@ bool HandleFault(uintptr_t hostAddress, void *ctx) {
+ 			std::string temp;
+ 			if (mipsr4k.jit && mipsr4k.jit->DescribeCodePtr(codePtr, temp)) {
+ 				ERROR_LOG(Log::MemMap, "Bad memory access detected and ignored: %08x (%p) at %s", guestAddress, (void *)hostAddress, temp.c_str());
++				// LSW port: also on stderr without --log, so a test run can list the ignored accesses
++				fprintf(stderr, "LSW bad %s ignored: %08x at %s (pc ~%08x)\n", info.isMemoryWrite ? "write" : "read", guestAddress, temp.c_str(), currentMIPS->pc);
+ 			} else {
+ 				ERROR_LOG(Log::MemMap, "Bad memory access detected and ignored: %08x (%p)", guestAddress, (void *)hostAddress);
+ 			}
+diff --git a/headless/Headless.cpp b/headless/Headless.cpp
+index 94f5b91..a60c1db 100644
+--- a/headless/Headless.cpp
++++ b/headless/Headless.cpp
+@@ -819,7 +819,10 @@ static bool RunAutoTest(GraphicsContext *graphicsContext, CoreParameter &corePar
+ 		return true;
+ 	};
+ 
+-	while (coreState == CORE_RUNNING_CPU || coreState == CORE_STEPPING_CPU || rebootIfRequested()) {
++	// LSW port: also keep going in the GE states; a debugger break that lands while a display list runs leaves the core in
++	// CORE_STEPPING_GE / CORE_RUNNING_GE, and the stock loop then shut the emulator down.
++	while (coreState == CORE_RUNNING_CPU || coreState == CORE_STEPPING_CPU || coreState == CORE_NEXTFRAME ||
++	       coreState == CORE_STEPPING_GE || coreState == CORE_RUNNING_GE || rebootIfRequested()) {
+ 		// Savestate loads/saves are queued and applied here, same as EmuScreen::render does in the
+ 		// app. Without this, --state silently did nothing at all.
+ 		SaveState::Process();
+@@ -977,6 +980,10 @@ static bool RunAutoTest(GraphicsContext *graphicsContext, CoreParameter &corePar
+ 		}
+ 	}
+ 
++	// LSW port: say why the run loop ended (a debugger client otherwise only sees "CPU not started")
++	fprintf(stderr, "LSW headless loop end: coreState %s (%d) break %s pc %08x\n", CoreStateToString(coreState), (int)coreState,
++	        BreakReasonToString(Core_BreakReason()), currentMIPS ? currentMIPS->pc : 0);
++	fflush(stderr);
+ 	if (rebootFailed) {
+ 		return false;
+ 	}

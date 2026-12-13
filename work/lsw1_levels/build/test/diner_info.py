@@ -1,5 +1,6 @@
 """Diner door information (lsw1_diner_info.c): locks on a new game, episode title, chapter name / number / kits / meter. env SHOTDIR"""
 import os, sys, time
+import emuclock as time   # game-time waits (see emuclock.py)
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools')); sys.path.insert(0, HERE)
 import clean_save, check_level_end as C, wincap
 lt = C.lt; D = os.environ.get('SHOTDIR', '.'); f = C.start(); R = {}

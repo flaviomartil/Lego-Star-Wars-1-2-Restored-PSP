@@ -84,12 +84,6 @@ set pieces and level endings.
 <tr><td><img src="docs/screenshots/lsw1_credits.jpg" width="420" alt="Credits of the first game"></td><td>After the ending come the credits of the first game, then the Diner.</td></tr>
 </table>
 
-### Restored: power droids collect studs
-
-<table>
-<tr><td><img src="docs/screenshots/power_droid.jpg" width="420" alt="Power droid at the recycling machine"></td><td>In Negotiations, the power droids now pick up silver studs and carry them to the recycling machine. The first game ships the script for this, but going by its code it could not work there.</td></tr>
-</table>
-
 ### Other additions
 
 - LSW1 music in every LSW1 level.

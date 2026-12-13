@@ -1,5 +1,6 @@
 """Minikit models in the car park, superkit and viewer (lsw1_diner_kits.c). env SHOTDIR, N=pieces, TJ=number of True Jedi chapters, argv = doors (1_01 ...)"""
 import os, sys, time, struct
+import emuclock as time   # game-time waits (see emuclock.py)
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'diner_info.py'), encoding='utf-8').read()
 a = src.index('REC = lambda'); exec(src[:a])
 REC = lambda l: S['lsw1_save_levels'] + 12 * (l - 32) if l >= 32 else 0x36ea20 + 12 * l

@@ -1,6 +1,7 @@
 """True Jedi targets of Maul, Dooku and Vader: LSW1's own levels 50-52 (entered from the Diner) have LSW1's targets,
 LSW2's own 29-31 (the Cantina) keep LSW2's."""
 import os, sys, struct, time
+import emuclock as time   # game-time waits (see emuclock.py)
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools')); sys.path.insert(0, HERE)
 import check_level_end as C
 lt = C.lt; f = C.start()

@@ -99,6 +99,7 @@ class Fast:
         self.fast_ok = None       # None = unknown, True/False after the first measurement
         self.game = None
         self._last_tick = None
+        self.clock = None         # a time-module-like clock for game-time waits (teleport hold, wait_until); None = real time
         self._connect()
 
     # ---------------------------------------------------------------- connection
@@ -166,17 +167,46 @@ class Fast:
         exe = exe if exe and os.path.exists(exe) and "Headless" in os.path.basename(exe) else MAC_EXE
         args = [exe, game or DEFAULT_GAME, f"--debugger={port}", "--graphics=" + os.environ.get("PPSSPP_GRAPHICS", "software"),
                 "--memstick=" + ms, "--timeout=" + os.environ.get("PPSSPP_TIMEOUT", "86400")]
-        if not os.environ.get("PPSSPP_LOOSE_MEM"):
-            args.append("--strict-mem")
-        if os.environ.get("PPSSPP_LOG"):                        # full emulator log into <memstick>/headless.log
-            args.append("-l")
-        if os.environ.get("PPSSPP_CPU") in ("ir", "interp"):    # the JIT does not check stack-pointer accesses even then
-            args.append("--ir" if os.environ["PPSSPP_CPU"] == "ir" else "-i")
+        strict = not os.environ.get("PPSSPP_LOOSE_MEM")
+        if headless_v2(exe):
+            # PPSSPP 2.x (tools/ppsspp/ppsspp_2.0_lsw.patch): settings through an appended ini instead of patched flags.
+            # Strict memory: a bad game access stops the core (memread/memwrite=break); 2.x catches it with fast memory too, through
+            # its fault handler on Apple Silicon: the run ends with "LSW headless loop end: ... break memory.exception pc ..." in
+            # headless.log (the 1.20.4 --strict-mem JIT let a plain lw from 0x0c000010 run on). Fast memory is the default because
+            # 2.0's ARM64 JIT crashes the host in some areas with it off (PPSSPP_SLOWMEM=1 for the checked accesses anyway).
+            # PPSSPP_FRAMESKIP=N: draw 1 frame in N+1 (unthrottled, so only the drawing is skipped: display lists, block transfers,
+            # GE timing and so the game's RAM are the same; only VRAM pictures are older).
+            ini = os.path.join(ms, "lsw_headless.ini")
+            with open(ini, "w") as fh:
+                fh.write("[General]\nIgnoreBadMemAccess = %s\n[CPU]\nFastMemoryAccess = %s\n[Graphics]\nFrameSkip = %d\nAutoFrameSkip = False\n"
+                         % ("True" if os.environ.get("PPSSPP_BADMEM") == "log" or not strict else "False",
+                            "False" if os.environ.get("PPSSPP_SLOWMEM") else "True", int(os.environ.get("PPSSPP_FRAMESKIP") or 0)))
+            args.append("--appendconfig=" + ini)
+            args[2] = f"--debugger-run={port}"      # 2.x --debugger halts at the entry point and announces it with cpu.stepping
+            if strict:   # PPSSPP_BADMEM=log: log the bad access (pc, address, MIPS stack) to headless.log and let the game run on
+                act = os.environ.get("PPSSPP_BADMEM", "break")
+                args += ["--memread=" + act, "--memwrite=" + act]
+            if os.environ.get("PPSSPP_LOG"):
+                args.append("--log")
+            if os.environ.get("PPSSPP_CPU") in ("ir", "interp"):
+                args.append("--cpu=" + ("ir" if os.environ["PPSSPP_CPU"] == "ir" else "interpreter"))
+        else:
+            if strict:
+                args.append("--strict-mem")
+            if os.environ.get("PPSSPP_LOG"):                        # full emulator log into <memstick>/headless.log
+                args.append("-l")
+            if os.environ.get("PPSSPP_CPU") in ("ir", "interp"):    # the JIT does not check stack-pointer accesses even then
+                args.append("--ir" if os.environ["PPSSPP_CPU"] == "ir" else "-i")
+        args += os.environ.get("PPSSPP_ARGS", "").split()        # extra emulator options, e.g. "--realtime --speed=200" (2.x)
         if state:
             args.append("--state=" + state_path(state))
         t0 = time.time()
-        log = open(os.path.join(ms, "headless.log"), "w")
-        proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT); killmine.own(proc.pid)
+        log = open(os.environ.get("LT_EMU_LOG") or os.path.join(ms, "headless.log"), "a" if os.environ.get("LT_EMU_LOG") else "w")
+        log.write("=== %s launch %s\n" % (time.strftime("%H:%M:%S"), " ".join(args[1:]))); log.flush()   # LT_EMU_LOG: one log for a whole run
+        env = dict(os.environ)
+        if os.environ.get("PPSSPP_BADMEM") == "log":
+            env.setdefault("LSW_BAD_ACCESS_LIMIT", "100000000")   # 2.x halts after 1000 ignored accesses a frame; 1.20.4 had no limit
+        proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT, env=env); killmine.own(proc.pid)
         end = t0 + timeout
         while time.time() < end:
             if proc.poll() is not None:
@@ -275,7 +305,7 @@ class Fast:
             except websocket.WebSocketTimeoutException:
                 raise Timeout("debugger did not answer (emulator hung?)")
             except (websocket.WebSocketException, OSError) as e:
-                raise Crash(f"debugger connection lost ({e}); alive={self.alive()}")
+                raise Crash(f"debugger connection lost ({e}); alive={self.alive()}{self._log_end()}")
             t = msg.get("ticket")
             if t in tickets:
                 if msg.get("event") == "error":
@@ -284,6 +314,16 @@ class Fast:
             else:
                 self._note(msg)
         return [got[t] for t in tickets]
+
+    def _log_end(self):
+        """why a headless emulator stopped, from the last line of its log (macOS)"""
+        try:
+            time.sleep(0.2)
+            ends = [l.strip() for l in open(os.environ.get("LT_EMU_LOG") or os.path.join(self.memstick, "headless.log"), errors="replace")
+                    if "loop end" in l]
+            return "; " + ends[-1] if ends else ""
+        except OSError:
+            return ""
 
     def call(self, ev, **params):
         return self._recv_for([self._send(ev, params)])[0]
@@ -378,16 +418,17 @@ class Fast:
         p = self.player()
         if p < 0x08800000:
             raise HarnessError(f"player 1 not spawned (ptr={p:#x})")
-        end = time.time() + hold
+        clk = self.clock or time
+        end = clk.time() + hold
         while True:
             # one read + one write of the whole 0x6c..0xb4 block (memory ops cost ~1 frame each)
             blk = bytearray(self.read(p + 0x6c, 0x48))
             for off in (0x6c, 0x90, 0x9c, 0xa8):
                 blk[off - 0x6c: off - 0x6c + 12] = struct.pack("<3f", x, y, z)
             self.write(p + 0x6c, bytes(blk))
-            if time.time() >= end:
+            if clk.time() >= end:
                 break
-            time.sleep(step)
+            clk.sleep(step)
         return p
 
     # ---------------------------------------------------------------- input
@@ -441,6 +482,11 @@ class Fast:
                     return
                 if time.time() - t0 > timeout:
                     raise Timeout(f"wait_frames({n}) timed out")
+                if self.clock is not None:
+                    # PPSSPP 2.x (game-time clock bound): it runs the game many times faster than real time, so a sleep sized
+                    # for 222 MHz overshot short waits ~10x (wait_frames(6) took ~60 frames and the stick-steered walk lost
+                    # its way); each cpu.status already waits for a frame end, so poll on
+                    continue
                 rate = 222e6 * (self.fast_rate if self.fast_on and getattr(self, "fast_rate", None) else 1.0)
                 time.sleep(min(0.05, max(0.0, (target - st["ticks"]) / rate * 0.9)))
         finally:
@@ -474,7 +520,8 @@ class Fast:
     def wait_until(self, pred, timeout=30.0, poll=0.05, desc="condition", fast_after=1.0):
         """Poll pred() (it may call self.read_u32 etc.) until truthy.  Crash checks every poll.
         If it takes > fast_after s and fast-forward works, fast-forward is held while waiting."""
-        t0 = time.time()
+        clk = self.clock or time
+        t0 = clk.time()
         turned = False
         try:
             while True:
@@ -482,13 +529,14 @@ class Fast:
                 if r:
                     return r
                 self.check()
-                el = time.time() - t0
+                el = clk.time() - t0
                 if el > timeout:
                     raise Timeout(f"timeout ({timeout}s) waiting for {desc}")
                 if not turned and fast_after is not None and el > fast_after and self.fast_ok is not False:
                     self.fast(True)
                     turned = True
-                time.sleep(poll)
+                if poll:
+                    clk.sleep(poll)
         finally:
             if turned:
                 self.fast(False)
@@ -748,6 +796,20 @@ class Fast:
 
 
 # -------------------------------------------------------------------- misc helpers
+_V2 = {}
+
+
+def headless_v2(exe):
+    """True for a PPSSPP 2.x headless (its --version prints v2...; the 1.20.4 build has no --version)."""
+    if exe not in _V2:
+        try:
+            out = subprocess.run([exe, "--version"], capture_output=True, text=True, timeout=10).stdout.strip()
+        except (OSError, subprocess.TimeoutExpired):
+            out = ""
+        _V2[exe] = out.lstrip("v").split(".")[0].isdigit() and int(out.lstrip("v").split(".")[0]) >= 2
+    return _V2[exe]
+
+
 def state_path(name):
     return name if name.lower().endswith(".ppst") else os.path.join(STATES, name + ".ppst")
 

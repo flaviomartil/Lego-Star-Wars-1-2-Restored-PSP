@@ -1,6 +1,7 @@
 """HUD icons of the player ships: loads each ship area and checks that the HUD model record of each player's icon is filled.
 usage: SHOTDIR=dir python ship_icons.py [area name | area id] ...   default: podrace_a gunship_a dogfight_a"""
 import os, sys, time
+import emuclock as time   # game-time waits (see emuclock.py)
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools')); sys.path.insert(0, HERE)
 import check_level_end as C, wincap
@@ -19,5 +20,5 @@ for a in sys.argv[1:] or ['podrace_a', 'gunship_a', 'dogfight_a']:
             good = bool(r and r[0][2] and r[1][2]); bad += not good
             print(a, 'reached', ok, 'P%d' % (k + 1), i, nm, 'icon', hex(ic), 'record', r and [[hex(v) for v in q] for q in r], 'OK' if good else 'NO ICON', flush=True)
         wincap.grab(os.path.join(D, 'icon_%s.png' % a), 0.8)
-    finally: __import__('killmine').killmine(); time.sleep(2)
+    finally: __import__('killmine').killmine()      # the next C.start() waits until the port is free
 print('RESULT', 'PASS' if not bad else 'FAIL (%d)' % bad)

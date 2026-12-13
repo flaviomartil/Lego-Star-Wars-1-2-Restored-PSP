@@ -1,10 +1,10 @@
 """Load every LSW2 area once (0..175): loads, model table healthy, all requested samples loaded, placed pickups = source file, frame rate."""
 import os, sys, time, struct, json, glob
+import emuclock as time   # game-time waits (see emuclock.py)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools'))
 import check_level_end as C
 sys.path.insert(0, os.path.join(C.ROOT, 'LSW1-PSP', 'tools')); import cnsfile
-lt = C.lt; fast = lt.fast; TPF = fast.TICKS_PER_FRAME
-U = lambda a: f.read_u32(a); F = lambda a: struct.unpack('<f', f.read(a, 4))[0]
+lt = C.lt; U = lambda a: f.read_u32(a); F = lambda a: struct.unpack('<f', f.read(a, 4))[0]
 OUT = sys.argv[1]; done = {}
 if os.path.exists(OUT): done = json.load(open(OUT))
 want = {}
@@ -18,23 +18,23 @@ def ok_all(r):
     return ok
 
 def fps_check():
-    if fast.MAC and not os.environ.get('PPSSPP_WINDOW'): return None
+    # frame rate is only meaningful at normal speed in a windowed run
+    if lt.fast.MAC and not os.environ.get('PPSSPP_WINDOW'): return None
     if getattr(f, 'fast_on', False) or getattr(f, 'fast_ok', False): return None
     n0 = U(0x25b104); t = time.time(); time.sleep(2); return round((U(0x25b104) - n0) / max(0.001, time.time() - t))
-
 for aid, name in jobs:
     if str(aid) in done: continue
     r = dict(name=name, want=want.get(name.lower(), 0))
     try:
         if f is None: f = C.start()
-        t0 = f.ticks()
-        while f.ticks() - t0 < 60 * TPF and not (U(lt.NEXT_LEVEL) == 0xffffffff and abs(F(0x25cf80) + 0.1) < 1e-3): f.wait_frames(24)
-        f.write_u32(lt.NEXT_LEVEL, aid); t0 = f.ticks(); r['loaded'] = False
-        while f.ticks() - t0 < 100 * TPF:
+        t0 = time.time()
+        while time.time() - t0 < 60 and not (U(lt.NEXT_LEVEL) == 0xffffffff and abs(F(0x25cf80) + 0.1) < 1e-3): time.sleep(0.4)
+        f.write_u32(lt.NEXT_LEVEL, aid); t0 = time.time(); r['loaded'] = False
+        while time.time() - t0 < 100:
             if lt.area(f) == aid and U(lt.NEXT_LEVEL) == 0xffffffff: r['loaded'] = True; break
-            if lt.area(f) not in (0, 0xffffffff, aid) and U(lt.NEXT_LEVEL) == 0xffffffff and f.ticks() - t0 > 12 * TPF: r['went'] = lt.area(f); break
-            f.wait_frames(24)
-        r['secs'] = round((f.ticks() - t0) / TPF, 1); f.wait_frames(120)
+            if lt.area(f) not in (0, 0xffffffff, aid) and U(lt.NEXT_LEVEL) == 0xffffffff and time.time() - t0 > 12: r['went'] = lt.area(f); break
+            time.sleep(0.4)
+        r['secs'] = round(time.time() - t0, 1); time.sleep(2)
         T = U(0x25bec8); lo, hi, tab = U(T + 0xc), U(T + 0x10), U(T + 0x18); base, cur, end = U(0x25c0a0), U(0x25c0a4), U(0x25c0a8); bad = 0
         raw = f.read(tab + lo * 0x54, (hi - lo) * 0x54) if hi > lo else b''
         for i in range(hi - lo):

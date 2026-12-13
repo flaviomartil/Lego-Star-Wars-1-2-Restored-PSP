@@ -13,6 +13,7 @@ import json, os, struct, sys, time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'work', 'lsw1_levels', 'build', 'test'))
 import lt
+import emuclock as time   # game-time waits (see emuclock.py); time.wall is the real clock
 from fast import Fast
 
 LOG = os.path.join(ROOT, 'work', 'lsw1_levels', 'build', 'test', 'level_end.jsonl')
@@ -202,19 +203,32 @@ CASES = {
 }
 
 
+def port_free(port, limit=5.0):
+    """wait until nothing listens on the debugger port any more (the emulator killmine just ended is really gone)"""
+    import socket
+    t0 = time.wall.time()
+    while time.wall.time() - t0 < limit:
+        try: socket.create_connection(('127.0.0.1', port), 0.2).close()
+        except OSError: return True
+        time.wall.sleep(0.05)
+    return False
+
+
 def start():
-    for _ in range(8):      # a relaunch right after a kill often stalls at pc 0x8000000: wait longer, try more
-        __import__('killmine').killmine(); time.sleep(5)
+    for k in range(8):      # a relaunch right after a kill often stalls at pc 0x8000000: on a retry wait longer, try more
+        time.bind(None); killed = __import__('killmine').killmine(); port_free(lt.fast.DEFAULT_PORT)
+        if k or (killed and not lt.fast.MAC): time.wall.sleep(5)     # macOS: the old instance is gone once its port is closed
         try: os.remove(os.path.join(ROOT, 'PPSSPP', 'memstick', 'PSP', 'SYSTEM', 'FailedGraphicsBackends.txt'))   # written after one bad launch; makes every later launch fail
         except OSError: pass
         try:
             f = Fast.launch(game=lt.GAME, exe=lt.EXE, ini=os.path.join(lt.HERE, os.environ.get('PTEST_INI', 'ptest.ini')))
-            t0 = time.time(); last = None               # the loader sits at pc 0x8000000 for a while: wait until the CPU really runs
-            while time.time() - t0 < 40:
+            t0 = time.wall.time(); last = None               # the loader sits at pc 0x8000000 for a while: wait until the CPU really runs
+            while time.wall.time() - t0 < 40:
                 st = f.call('cpu.status')
                 if last is not None and st['ticks'] != last and st.get('pc') != 0x8000000: break
-                last = st['ticks']; time.sleep(0.5)
+                last = st['ticks']; time.wall.sleep(0.1)
             f._last_tick = None
+            time.bind(f)                                # from here on the test's seconds are game time (emuclock.py)
             lt.attach = lambda: f
             lt.stage_newgame()
             if lt.area(f) == lt.HUB: return f

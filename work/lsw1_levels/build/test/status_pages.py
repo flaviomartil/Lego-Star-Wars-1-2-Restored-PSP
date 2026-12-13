@@ -1,6 +1,7 @@
 """Status screen pages of LSW1 chapters (lsw1_diner_info.c lsw1_pages_post): warp into a chapter, set the save records, warp to its status area.
 args: scenario names; env SHOTDIR, LIST=1 (print level areas)"""
 import os, sys, time, struct
+import emuclock as time   # game-time waits (see emuclock.py)
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools')); sys.path.insert(0, HERE)
 import clean_save, check_level_end as C, wincap
 lt = C.lt; D = os.environ.get('SHOTDIR', '.')

@@ -27,6 +27,9 @@ a pull request you agree that your contribution is released under it.
 Read [SETUP.md](SETUP.md) to build a test copy from your own legally obtained disc folders, and
 [work/lsw1_levels/STATUS.md](work/lsw1_levels/STATUS.md) for what is done and what is open.
 
+To test the mod and report problems (alone or with an AI agent), and to make a 100% save while some chapters are
+blocked, read [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md).
+
 ## Pull requests
 
 1. Fork, then branch from `lsw1-faithful-port` (the working branch).

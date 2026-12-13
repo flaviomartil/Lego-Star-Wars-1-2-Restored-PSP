@@ -5,6 +5,7 @@ import os, sys
 WHERE = sys.argv[1]; CROSS = 'cross' in sys.argv[2:]; sys.argv = sys.argv[:1]
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'diner_info.py'), encoding='utf-8').read(); exec(src[:src.index("try:\n    print('save loaded'")])
 import struct, time
+import emuclock as time   # game-time waits (see emuclock.py)
 h16 = lambda a: struct.unpack('<h', f.read(a, 2))[0]
 fails = []
 def need(name, ok, *more):
