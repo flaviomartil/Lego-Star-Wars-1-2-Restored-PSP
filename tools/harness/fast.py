@@ -482,6 +482,11 @@ class Fast:
                     return
                 if time.time() - t0 > timeout:
                     raise Timeout(f"wait_frames({n}) timed out")
+                if self.clock is not None:
+                    # PPSSPP 2.x (game-time clock bound): it runs the game many times faster than real time, so a sleep sized
+                    # for 222 MHz overshot short waits ~10x (wait_frames(6) took ~60 frames and the stick-steered walk lost
+                    # its way); each cpu.status already waits for a frame end, so poll on
+                    continue
                 rate = 222e6 * (self.fast_rate if self.fast_on and getattr(self, "fast_rate", None) else 1.0)
                 time.sleep(min(0.05, max(0.0, (target - st["ticks"]) / rate * 0.9)))
         finally:

@@ -87,6 +87,10 @@ static l1_dt *dt_by_door(const char *door)
 static void dt_frame(float dt)
 {
     int i, k, n;
+    /* the snap timers count here, once a frame: the game can call a creature's GoToDoorTrigger several times in one frame
+     * (Retake_B: a Jedi's snap count rose 9 in 1.4 s although each snap waits 0.5 s), so a per-call countdown placed him
+     * again every ~10 frames, before he had fallen onto the pad, and he hung in the air for good */
+    for (i = 0; i < L1_MAX_AI; i++) { l1_ai *x = ai_at(i); if (x->cr && x->snapt > 0.0f) x->snapt -= dt; }
     for (i = 0; i < g_ndt; i++) {
         l1_dt *t = dt_at(i); const l1_dt_def *d = t->def; int need = d->npads;
         for (k = 0; k < d->npads; k++) { t->resv[k] -= dt; if (t->resv[k] < 0.0f) t->resv[k] = 0.0f; }
@@ -120,7 +124,8 @@ u8 *l1r_doortrig(u32 aictx, const char *door) { (void)aictx; return (u8 *)dt_by_
 float l1c_gz_active_c(u8 *g, u8 *cr) { (void)cr; return GZ_OPEN(g) ? 1.0f : 0.0f; }
 /* who stands on a pad: LSW1 keeps the contact per pad (+0x18 & 0x80); the PSP's opener (+0x38) is only filled once the pad is
  * fully down (state 2, measured in Retake_B: 0 while it goes down), so a pad pressed a moment ago looked free to the other AIs
- * and two of them walked into the same pad. A character counts as on a pressed pad within 0.4 of its centre (pads are >= 1 apart). */
+ * and two of them walked into the same pad. A character counts as on a pressed pad within 0.4 of its centre (pads are >= 0.64
+ * apart: Retake_E's palace_window_1 pads; the circles overlap there, but one pressing a pad (range 0.2) is >= 0.44 from the next). */
 static int on_pad(u8 *p, u8 *ch)
 {
     float pp[3], *c, dx, dz;
@@ -129,7 +134,25 @@ static int on_pad(u8 *p, u8 *ch)
     GAMEL1_gizmo_pos(p, pp); c = (float *)(ch + 0x6c); dx = c[0] - pp[0]; dz = c[2] - pp[2];
     return dx * dx + dz * dz < 0.4f * 0.4f;
 }
+/* as lsw1_look.c */
+static __attribute__((noinline)) float pin_sqrt(float v) { float r; __asm__("sqrt.s %0, %1" : "=f"(r) : "f"(v)); return r; }
 #define PAD_TAKEN(p, me) (GZ_PRESSED(p) && !on_pad((p), (me)))
+/* a player character (other than this AI) within 0.4 of the pad, whatever the pad's state: P1 placed on a pad that was still
+ * coming up (Retake_E) left it unpressed for a few frames; an AI 0.4 away took it for its own, was snapped onto it and knocked
+ * P1 off (3 runs in 12) */
+static int player_on(u8 *p, u8 *me)
+{
+    float pp[3], *c, dx, dz; int k;
+    if (!p) return 0;
+    GAMEL1_gizmo_pos(p, pp);
+    for (k = 0; k < 2; k++) {
+        u8 *ch = GAMEL1_pchar[k];
+        if (!ch || ch == me) continue;
+        c = (float *)(ch + 0x6c); dx = c[0] - pp[0]; dz = c[2] - pp[2];
+        if (dx * dx + dz * dz < 0.4f * 0.4f) return 1;
+    }
+    return 0;
+}
 static int dt_on(const l1_dt *t, u8 *pc)
 {
     int k; if (!t || !pc) return 0;
@@ -160,16 +183,23 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4
     }
     /* its own pad is only lost to someone the engine names (opener set): a pad it walked onto off-centre (> 0.4) while going down
      * has no opener yet and would otherwise look taken by somebody else (review 2026-12-12) */
-    if (s->pad >= 0) { u8 *p = t->pad[s->pad]; if (!p || (GZ_PRESSED(p) && GZ_OPENER(p) && GZ_OPENER(p) != me)) s->pad = -1; }
+    if (s->pad >= 0) {
+        u8 *p = t->pad[s->pad];
+        if (!p || (GZ_PRESSED(p) && GZ_OPENER(p) && GZ_OPENER(p) != me) || player_on(p, me)) s->pad = -1;
+    }
     if (s->pad < 0) {
         for (i = 0; i < t->def->npads; i++) {
             u8 *p = t->pad[i]; float d;
             if (!p || t->resv[i] > 0.0f) continue;
-            if (PAD_TAKEN(p, me)) continue;
+            if (PAD_TAKEN(p, me) || player_on(p, me)) continue;
             GAMEL1_gizmo_pos(p, pp); d = GAMEL1_dist2(CR_POS(cr), pp, tmp);
             if (d < bd) { bd = d; best = i; }
         }
-        if (best < 0) return 1;
+        /* none free now: look again next frame while the door is shut (LSW1 0x2be690 ends the action, but each pad holds the AI
+         * that claimed it (+0xa0, read at 0x2be62c) besides the contact bit (+0x18 & 0x80); here a pad going down has no opener
+         * yet, and Kashyyyk_A's Chewbacca, pushed next to P1, took P1's pad, lost it a frame later and found the last free pad
+         * reserved by a party member still far away: he stood idle for good) */
+        if (best < 0) return 0;
         s->pad = (s8)best; s->lastd = 0.0f; s->stall = 0.0f;
     }
     t->resv[s->pad] = 0.25f;
@@ -178,15 +208,40 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4
          * pad: within 0.55 (xz) step the creature's char onto the pad top so the engine's own stand-on test fires */
         float *c = CR_POS(cr), dx = c[0] - s->tgt[0], dz = c[2] - s->tgt[2];
         u8 *p = t->pad[s->pad];
-        if (s->snapt > 0.0f) s->snapt -= GAME_dt;      /* once, then let him land: re-placing him 0.2 above the pad every frame while
-                                                         * it was still up kept him in the air and the pad never went down (Retake_B) */
-        else if (me && dx * dx + dz * dz < 0.55f * 0.55f && !GZ_PRESSED(p)) {
+        /* once every 0.5 s, then let him land (snapt counts down in dt_frame): re-placing him every frame while the pad was still
+         * up kept him in the air and the pad never went down (Retake_B). Onto the raised top, +0.2 above the pad base */
+        if (s->snapt <= 0.0f && me && dx * dx + dz * dz < 0.55f * 0.55f && !GZ_PRESSED(p) && !player_on(p, me)) {
             s->snapt = 0.5f;
             static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };   /* char pos + previous/physics copies */
+            float *c0 = (float *)(me + 0x6c), d[3];
             int k;
+            /* the four copies moved by the same amount: they are not all at the feet (standing, +0x90 / +0xa8 are 0.21 above
+             * +0x6c / +0x9c) */
+            d[0] = s->tgt[0] - c0[0]; d[1] = s->tgt[1] + 0.2f - c0[1]; d[2] = s->tgt[2] - c0[2];
             for (k = 0; k < 4; k++) {
                 float *q = (float *)(me + off[k]);
-                q[0] = s->tgt[0]; q[1] = s->tgt[1] + 0.2f; q[2] = s->tgt[2];
+                q[0] += d[0]; q[1] += d[1]; q[2] += d[2];
+            }
+            /* and no longer standing: a char marked as standing (+0x291 != 0) has its fall skipped (PSP 0x104908 sets +0x20c bit 2,
+             * 0x104918 jumps past the physics), so now and then a Jedi stayed where it was placed, over the pad but not on its
+             * platform (+0x28e -1), and the pad never went down (Retake_B from the start: 2 runs in 45; 0 in 80 with this) */
+            *(volatile u8 *)(me + 0x291) = 0;
+        }
+        /* on its own pad while it is down: kept within 0.1 of the centre (x/z only, it still lands). Kashyyyk_A: Chewbacca landed
+         * on mini_pad_2's centre, then slid 0.2-0.27 off it to rest on the rim (y 0.2 above the pad base, three runs at the same
+         * spot), out of the pad's range=0.2, and the pad came up again with the gate one pad short. Pulled back to 0.1, not set on
+         * the centre: Retake_E's pads are 0.64 apart, and an AI held exactly on its centre pushed P1 off the next pad (3 runs in 12).
+         * Only when it is known to be this character's pad: going down (no opener yet) a player standing there wins (review:
+         * otherwise an AI pushed next to P1 was pulled onto P1's pad) */
+        if (me && GZ_PRESSED(p) && (GZ_OPENER(p) ? GZ_OPENER(p) == me
+                                 : on_pad(p, me) && (GAMEL1_pchar[0] == me || !on_pad(p, GAMEL1_pchar[0]))
+                                                 && (GAMEL1_pchar[1] == me || !on_pad(p, GAMEL1_pchar[1])))) {
+            static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };
+            float *q = (float *)(me + 0x6c), ex = q[0] - s->tgt[0], ez = q[2] - s->tgt[2], e2 = ex * ex + ez * ez;
+            int k;
+            if (e2 > 0.1f * 0.1f && e2 < 0.4f * 0.4f) {   /* not from afar: knocked off, it walks back (review) */
+                float r = 0.1f / pin_sqrt(e2), mx = s->tgt[0] + ex * r - q[0], mz = s->tgt[2] + ez * r - q[2];   /* each copy moved alike */
+                for (k = 0; k < 4; k++) { q = (float *)(me + off[k]); q[0] += mx; q[2] += mz; }
             }
         }
     }

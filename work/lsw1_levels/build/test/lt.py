@@ -38,7 +38,7 @@ def area(f):
 def pos(f):
     p = f.player()
     if p < 0x08800000: return None
-    return [round(v, 3) for v in (f.read_f32(p + 0x6c), f.read_f32(p + 0x70), f.read_f32(p + 0x74))]
+    return [round(v, 3) for v in struct.unpack('<3f', f.read(p + 0x6c, 12))]   # one request (a 2.0 debugger read waits for a frame end)
 
 def shot(f, name):
     if fast.MAC and not os.environ.get('PPSSPP_WINDOW'): return None      # headless on macOS: no pictures

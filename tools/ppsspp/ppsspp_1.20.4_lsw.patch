@@ -108,7 +108,7 @@ index 14674bd..e79ce4f 100644
  
  	result.lock = new Memory::MemoryInitedLock();
 diff --git a/headless/Headless.cpp b/headless/Headless.cpp
-index 293878d..3b04a19 100644
+index 293878d..7200514 100644
 --- a/headless/Headless.cpp
 +++ b/headless/Headless.cpp
 @@ -46,6 +46,7 @@
@@ -137,7 +137,18 @@ index 293878d..3b04a19 100644
  
  		// If we were rendering, this might be a nice time to do something about it.
  		if (coreState == CORE_NEXTFRAME) {
-@@ -365,6 +372,8 @@ int main(int argc, const char* argv[])
+@@ -261,6 +268,10 @@ bool RunAutoTest(HeadlessHost *headlessHost, CoreParameter &coreParameter, const
+ 			Core_Stop();
+ 		}
+ 	}
++	// LSW port: say why the run loop ended (a debugger client otherwise only sees "CPU not started")
++	fprintf(stderr, "LSW headless loop end: coreState %s (%d) break %s pc %08x time_left %.0f\n", CoreStateToString(coreState), (int)coreState,
++	        BreakReasonToString(Core_BreakReason()), currentMIPS ? currentMIPS->pc : 0, deadline - time_now_d());
++	fflush(stderr);
+ 	if (gpu) {
+ 		gpu->EndHostFrame();
+ 	}
+@@ -365,6 +376,8 @@ int main(int argc, const char* argv[])
  	testOptions.timeout = std::numeric_limits<double>::infinity();
  	bool fullLog = false;
  	const char *stateToLoad = 0;
@@ -146,7 +157,7 @@ index 293878d..3b04a19 100644
  	GPUCore gpuCore = GPUCORE_SOFTWARE;
  	CPUCore cpuCore = CPUCore::JIT;
  	int debuggerPort = -1;
-@@ -441,6 +450,10 @@ int main(int argc, const char* argv[])
+@@ -441,6 +454,10 @@ int main(int argc, const char* argv[])
  			testOptions.maxScreenshotError = strtod(argv[i] + strlen("--max-mse="), nullptr);
  		else if (!strncmp(argv[i], "--debugger=", strlen("--debugger=")) && strlen(argv[i]) > strlen("--debugger="))
  			debuggerPort = (int)strtoul(argv[i] + strlen("--debugger="), NULL, 10);
@@ -157,7 +168,7 @@ index 293878d..3b04a19 100644
  		else if (!strcmp(argv[i], "--teamcity"))
  			teamCityMode = true;
  		else if (!strncmp(argv[i], "--state=", strlen("--state=")) && strlen(argv[i]) > strlen("--state="))
-@@ -572,6 +585,14 @@ int main(int argc, const char* argv[])
+@@ -572,6 +589,14 @@ int main(int argc, const char* argv[])
  #elif !PPSSPP_PLATFORM(ANDROID)
  	g_Config.memStickDirectory = Path(std::string(getenv("HOME"))) / ".ppsspp";
  #endif
