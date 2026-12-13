@@ -4,3 +4,8 @@ GAMEPD_pause_select  0x0010cc44   # (menu): acts on the chosen entry (menu+0x34)
 GAMEPD_menu_add      0x000c2e24   # (menu, text, alpha): add/draw one entry, menu+0x90 = running index
 GAMEPD_unpause       0x000f49ac   # (1): what "Resume" calls
 GAMEPD_menu_alpha    0x0025b9d4   # gp-0x6e94 s32: menu alpha passed to every entry
+GAMEPD_quit_select   0x0010d33c   # (menu): menu 9 (quit confirm) select; Yes: hub level -> title (0xc2), else exit_to(0xb0)
+GAMEPD_menu_push     0x000c2738   # (menu, a, b): open a menu (the pause's last entry: (9, 1, -1))
+GAMEPD_exit_to       0x0010ac90   # (area): next area + fade, what the quit confirm calls with 0xb0 (Cantina)
+GAMEPD_sfx_id        0x0009bf08   # (name) -> sample index (menu+0x50 plays it)
+GAMEPD_demo          0x0025c060   # gp-0x6808 s32: demo mode (0x10d33c tests it as iGpffff97f8)

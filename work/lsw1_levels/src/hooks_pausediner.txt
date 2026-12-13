@@ -1,3 +1,4 @@
 # Pause-menu entry "Dexter's Diner" (lsw1_pausediner.c), directly above the stock last entry.
 wrap 0x0010cf74 lsw1_pd_build_pre,-   # pause build 0x10ce10: the last `jal 0xc2e24` (stock last entry); a0 = menu
 word 0x0024a6ec lsw1_pd_select        # menu table record 4 select pointer, was 0x0010cc44
+word 0x0024a778 lsw1_pd_quit_select  # menu table record 9 (quit confirm) select pointer, was 0x0010d33c (#37)
