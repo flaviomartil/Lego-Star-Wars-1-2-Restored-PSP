@@ -54,14 +54,16 @@ try:
     a = to_diner(); check('into the Diner', a == DINER, area=a)
     idx, cant = pause()
     txt = C.cstr(f, f.read_u32(TEXT + 4 * 55), 40)
-    check('Diner pause: Cantina entry', idx < 100 and cant == 1, index=idx, text=txt)
+    check('Diner pause: Cantina entry', idx < 100 and cant == 1 and txt == 'Mos Eisley Cantina', index=idx, text=txt)
     choose(idx); yes()
     a = settled(CANTINA); check('entry -> Cantina, not the title', a == CANTINA, area=a)
+    check('free roam off in the Cantina', f.read_u32(S['fr_active']) == 0, fr_active=f.read_u32(S['fr_active']))
     if a == CANTINA:
         a = to_diner(); check('into the Diner again', a == DINER, area=a)
         idx, cant = pause()
         choose(idx + 1); yes()                       # the stock last entry, Quit, directly below ours
         a = settled(CANTINA); check('Quit -> Cantina, not the title', a == CANTINA, area=a)
+        check('free roam off again', f.read_u32(S['fr_active']) == 0, fr_active=f.read_u32(S['fr_active']))
 finally:
     __import__('killmine').killmine()
 print('RESULT: %s (%d of %d checks)' % ('PASS' if res and all(res) else 'FAIL', sum(res), len(res)))
