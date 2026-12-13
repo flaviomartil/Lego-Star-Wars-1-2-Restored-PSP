@@ -235,15 +235,16 @@ Closes "Left (shop)" items 1-3 above. C's files are unchanged.
 - **Hook 0x12fd74** (area start 0x12f958, just before the area-init callback record+0x14 is read). Displaced
   `lw a0,0x12c(s2) ; lw a0,0x14(a0)`. It is reached on every area start (no branch in 0x12f958 skips it).
   - In area 59 as the Diner (fr_on, !bh_on), it does these once per load:
-    - finds the counter pad from LSW1's own locators. It uses the Cantina's lookup 0xd85b4(area+0x26c,
-      "CounterA_n"/"CounterB_n"), which is case-insensitive, so it matches COUNTERA_0..2 / COUNTERB_0..2. The pad is
-      their box plus 0.4. If none are found, the map_e.ai2 values are used.
     - zeroes the stale Cantina "shop_cam" pointers gp-0x48f0/-0x48ec. Otherwise camera 0xa at 0x108344 would read
       Cantina-scene memory. With them zeroed, the normal camera stays.
     - installs `lsw1_diner_tick` at area 59's record +0x1c.
   - Any other area start removes it again. Area 59 as the stock Episode4Ending_A gets its stock 0 back.
-- **lsw1_diner_tick:** a 1:1 port of 0x156c14..0x156dec. The only change is the test: "floor type 0xe" becomes
-  "position (+0x90/+0x94/+0x98) inside the pad box". It uses the same globals: open flag + HUD hide, re-arm, cooldown,
+- **lsw1_diner_tick:** a 1:1 port of 0x156c14..0x156dec. The only change is the floor type: 0xe becomes LSW1's 0x1b.
+  LSW1's Diner frame 0x24f008 opens its shop (menu 0xc) when a human player is on the ground (+0x27d), idle
+  (+0x7db == -1) and on floor type 0x1b (+0x281): the Cantina's test. map_e.ter has one 0x1b quad, the grey-outlined
+  pad (x -0.42..0.69, z 0..4.23). Until issue #35 the test was a box around the COUNTERA/B locators plus 0.4 (a guess:
+  those are where customers stand at the counter), so the shop opened from out in the room. It uses the same globals:
+  open flag + HUD hide, re-arm, cooldown,
   0x10ac38 == -1.
   - **Why it is per-frame:** the stock trigger is a per-frame poll in exactly this engine slot. There is no
     event. It runs only while the Diner is loaded, and costs a few compares per frame.
@@ -269,11 +270,10 @@ Closes "Left (shop)" items 1-3 above. C's files are unchanged.
 - All gp offsets were recomputed: gp = 0x262868.
 
 **Open risks / for the owner's emulator test:**
-1. Walk onto Dexter's counter pad (in front of the counter, between the COUNTERA/B markers). The shop should open
+1. Walk onto the grey-outlined pad (floor type 0x1b). The shop should open
    directly on the characters carousel with LSW1 names and prices, and the normal camera should stay. Back should
    close it. The shop should not reopen until you step off and wait about 0.6 s.
 2. The grid draws (0x1e45bc/0x1e223c/0x1e141c/0x1e1914) were not traced in full for Cantina-scene pointers. If the
    Diner shop crashes or draws garbage, look there first (page records 0x3a83d0 +0x50.. hold Cantina 0x15808 lookups).
-3. The pad box size (margin 0.4) is a guess from the locators. Tune PAD_MARGIN in lsw1_shop2.c if it is too small
-   or too big.
+3. (Done, issue #35) The pad is LSW1's own floor type 0x1b, no longer a guessed box.
 4. Co-op: only the host's area callback runs this; the client was not looked at.

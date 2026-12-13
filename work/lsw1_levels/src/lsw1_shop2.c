@@ -6,17 +6,22 @@
  * 0x156c6c..0x156dec it opens shop mode 0xe when a human player (+0x20c & 0x80) stands idle (+0xd7d == -1) on the
  * ground (+0x291) on terrain type 0xe (+0x295 = the floor surface type written by 0xf8674/0x1335e0 from the floor
  * poly, not a "being served" state; the BH pad uses the same test with type 0x14). The barman (char 16) plays no
- * part in opening: he only hides the HUD when near. LSW1's Diner floor has no special counter surface (map_e.ter:
- * types 0x00/0x02/0x0d/0x16/0x1a/0x1b only), and area 59's record has no callbacks at all, so nothing ever opened.
+ * part in opening: he only hides the HUD when near. LSW1's Diner floor has no 0xe surface (its shop surface is 0x1b,
+ * see below), and area 59's record has no callbacks at all, so nothing ever opened.
  *
  * What this file does (root cause: give the Diner the Cantina's own shop hook, set up once per Diner load):
  *  D1 hook 0x12fd74 (area start 0x12f958, just before the area-init callback record+0x14 is read; s2 = area):
- *     area 59 as the Diner (FR on, BH off): find LSW1's COUNTERA_n / COUNTERB_n locators (the counter pad) once,
- *     clear the Cantina's stale "shop_cam" pointers, and install lsw1_diner_tick as area 59's per-frame callback
+ *     area 59 as the Diner (FR on, BH off): clear the Cantina's stale "shop_cam" pointers, and install
+ *     lsw1_diner_tick as area 59's per-frame callback
  *     (record+0x1c), the slot the engine provides for exactly this. Any other load of area 59 (the stock
  *     Episode4Ending_A cutscene) puts the stock 0 back. Nothing is polled anywhere else.
- *  lsw1_diner_tick: a port of the Cantina's open logic (0x156c14..0x156dec) with the floor-type test replaced by
- *     "inside the counter pad box". Same globals: shop-open flag, re-arm byte (step off the pad before it reopens),
+ *  lsw1_diner_tick: a port of the Cantina's open logic (0x156c14..0x156dec) with LSW1's floor type. LSW1 opens its
+ *     shop the same way (Diner frame 0x24f008: a human player on the ground (+0x27d), idle (+0x7db == -1), on floor
+ *     type 0x1b (+0x281), then menu 0xc). map_e.ter has exactly one 0x1b quad, the grey-outlined pad (x -0.42..0.69,
+ *     z 0..4.23); the PSP engine writes the floor type into +0x295 for any type, so the Cantina's test with 0x1b in
+ *     place of 0xe is LSW1's test. (Issue #35: the earlier "COUNTERA/B locators + 0.4" box was a guess; those
+ *     locators are where customers stand at the counter, and the shop opened from out in the room.)
+ *     Same globals: shop-open flag, re-arm byte (step off the pad before it reopens),
  *     0.6 s cooldown. Per-frame because the stock trigger is per-frame; it runs only while the Diner is loaded.
  *     Opening = lsw1_shop_enter() (C: Dexter's LSW1 list and prices) + the Cantina's open sequence.
  *  The pages are LSW1's: hints, characters, extras, enter code. LSW2's shop (0x1df0e4..0x1e4b00) is LSW1's
@@ -92,58 +97,18 @@ int fr_on(void);                              /* work/diner/src/fr_mode.c */
 #define MODE_SHOP   0xe
 #define SCREEN_D    0xd                       /* 0x156c30: on this screen nobody counts as on the pad */
 #define PAGE_CHARS  1                         /* grid page 1 = characters (items 0x382180, 0x1e3118) */
-#define PAD_MARGIN  0.40f                     /* around the COUNTERA/B points (LSW1 pad studs sit among them) */
-#define PAD_YLO     (-0.75f)
-#define PAD_YHI     2.0f
+#define FLOOR_SHOP  0x1b                      /* LSW1 0x24f008: +0x281 == 0x1b (LSW2's Cantina: 0xe) */
 
 static u8 *diner_rec;                         /* area 59's record while our callback is installed */
-static float pad_x0, pad_x1, pad_z0, pad_z1, pad_y;
 
-/* ------------------------------------------------------------------------------------------------ pad box */
-/* COUNTERA_0..3 / COUNTERB_0..3, the names the Cantina's hub init looks up (0x152174..0x152204, "CounterA_%d"); the
- * lookup is case-insensitive, LSW1's map_e.ai2 has COUNTERA_0..2 / COUNTERB_0..2 (x -8.49..-7.04, z 0.18..1.01). */
-static __attribute__((noinline)) int pad_add(const u8 *loc, int n)
-{
-    const volatile float *p = (const volatile float *)(loc + 0x10);
-    float x = p[0], y = p[1], z = p[2];
-    if (n == 0) { pad_x0 = pad_x1 = x; pad_z0 = pad_z1 = z; pad_y = y; return 1; }
-    if (x < pad_x0) pad_x0 = x;
-    if (x > pad_x1) pad_x1 = x;
-    if (z < pad_z0) pad_z0 = z;
-    if (z > pad_z1) pad_z1 = z;
-    return 1;
-}
-static __attribute__((noinline)) void pad_grow(void)
-{
-    pad_x0 -= PAD_MARGIN; pad_x1 += PAD_MARGIN; pad_z0 -= PAD_MARGIN; pad_z1 += PAD_MARGIN;
-}
-static __attribute__((noinline)) void pad_default(void)
-{   /* LSW1 map_e.ai2 values, used only if the locators are not found at runtime */
-    pad_x0 = -8.486f; pad_x1 = -7.037f; pad_z0 = 0.182f; pad_z1 = 1.007f; pad_y = 0.01f;
-}
-static __attribute__((noinline)) int pad_find(u8 *area)
-{
-    static char nm[] = "CounterA_0";
-    void *ai = *(void *volatile *)(area + 0x26c);
-    int i, n = 0;
-    u8 *l;
-    if (ai) {
-        for (i = 0; i < 8; i++) {
-            nm[7] = (char)('A' + (i >> 2)); nm[9] = (char)('0' + (i & 3));
-            if ((l = GAMED1_loc_find(ai, nm)) != 0) n += pad_add(l, n);
-        }
-    }
-    if (!n) pad_default();
-    pad_grow();
-    return n;
-}
+/* ------------------------------------------------------------------------------------------------ pad */
+/* +0x295: the floor surface type under the char, written by 0xf8674 -> 0x1335e0 from the floor poly (the Cantina's 0xe
+ * test reads it). The Diner's pad quad keeps LSW1's type 0x1b. */
 static __attribute__((noinline)) int on_pad(const volatile u8 *p)
 {
-    const volatile float *q = (const volatile float *)(p + 0x90);    /* char position (BH bh_sitters.c / bh_hud.c) */
-    float x = q[0], y = q[1] - pad_y, z = q[2];
-    return x >= pad_x0 && x <= pad_x1 && z >= pad_z0 && z <= pad_z1 && y >= PAD_YLO && y <= PAD_YHI;
+    return *(const volatile u8 *)(p + 0x295) == FLOOR_SHOP;
 }
-/* the Cantina's per-player test 0x156c6c..0x156d18, floor type 0xe replaced by the pad box */
+/* the Cantina's per-player test 0x156c6c..0x156d18 with LSW1's floor type (LSW1 0x24f008 makes the same test) */
 static __attribute__((noinline)) int anyone_on_pad(void)
 {
     int i;
@@ -390,7 +355,6 @@ void lsw1_shop_area_init(u32 *regs)
     if (*(volatile s32 *)(area + 0x11c) != AREA_DINER || !fr_on() || bh_on()) return;
     rec = *(u8 *volatile *)(area + 0x12c);
     if (!rec) return;
-    pad_find(area);
     shop_init(area);
     GAMED1_shop_rearm = 0;
     lsw1_crowd_start();
